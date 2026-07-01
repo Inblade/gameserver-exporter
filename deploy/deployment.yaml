@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gameserver-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: gameserver-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gameserver-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gameserver-exporter
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gameserver-exporter
+          image: ghcr.io/inblade/gameserver-exporter:latest
+          args: ["-listen=:9116", "-health-listen=:9117"]
+          ports:
+            - name: probe
+              containerPort: 9116
+            - name: health
+              containerPort: 9117
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: health
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: health
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 250m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gameserver-exporter
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/name: gameserver-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: gameserver-exporter
+  ports:
+    - name: probe
+      port: 9116
+      targetPort: probe

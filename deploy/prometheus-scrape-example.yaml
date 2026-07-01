@@ -1,0 +1,22 @@
+# Example Prometheus scrape config using the blackbox/multi-target pattern:
+# Prometheus scrapes the LIST of game servers, but the request is rewritten to
+# hit the exporter's /probe endpoint with the real target as a query param.
+#
+# Same idea as blackbox_exporter — see:
+# https://github.com/prometheus/blackbox_exporter#prometheus-configuration
+scrape_configs:
+  - job_name: gameservers
+    metrics_path: /probe
+    params:
+      module: [minecraft-slp] # or: tcp, steam-a2s
+    static_configs:
+      - targets:
+          - mc-1.example.com:25565
+          - mc-2.example.com:25565
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: gameserver-exporter.monitoring.svc:9116
