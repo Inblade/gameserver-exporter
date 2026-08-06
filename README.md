@@ -88,6 +88,48 @@ handshake + JSON) that a small, tested codec is clearer than a dependency; A2S's
 UDP challenge/response and fragmentation are error-prone enough to be worth a
 maintained library.
 
+## Tests
+
+```bash
+go test -race -cover ./...
+```
+
+85% statement coverage of `internal/probe`, no network access beyond loopback,
+about a second to run.
+
+The Minecraft module is the part that earns its tests. It speaks the Server
+List Ping protocol directly, because the wire format is VarInt-length-prefixed
+and there is no maintained Go library worth the dependency — which means the
+codec is hand-written, and hand-written codecs are where boundary cases go
+wrong. A wrong VarInt does not return an error; it frames the next packet at
+the wrong offset and the failure surfaces as an unexplained `read_error`.
+
+So the suite covers:
+
+- **VarInt boundaries** — every width transition (127/128, 16383/16384, and so
+  on), `MaxInt32`, and negatives, which always occupy the full five bytes.
+- **Refusal to trust the peer.** A stream of continuation bits must not loop
+  forever, and every length read off the wire is range-checked before it sizes
+  an allocation: a remote server should not be able to ask this exporter for a
+  gigabyte.
+- **The handshake, byte by byte** — frame length, packet id, protocol version
+  of -1, the length-prefixed host, big-endian port, and next-state 1. It also
+  checks the requested hostname is sent rather than the resolved address, since
+  virtual-hosted servers route on it.
+- **The probe end to end**, against a fake server on a real loopback socket
+  rather than an `io.Reader`. Framing bugs only appear once the bytes actually
+  cross a connection in two separate writes.
+- **Every error label** the probe can return: `bad_target`, the dial-class
+  errors, `read_error` and `parse_error` each have a test that produces them.
+- **Scrape-timeout resolution.** Prometheus sends bare seconds in a header, not
+  a Go duration; accepting only the Go form would silently ignore every real
+  scrape, and a probe that outlives its scrape budget is worse than a failed
+  one.
+
+The MOTD becomes a metric label, so it is asserted to stay clamped regardless
+of what the server sends, and `gameserver_info` is asserted to be exactly one
+series — more than one means a label is varying per scrape.
+
 ## Limitations
 
 - `gameserver_info` carries `motd`/`name` labels — bounded (MOTD clamped to 96
